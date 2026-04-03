@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wordle</title>
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        text-align: center;
+        padding: 20px;
+        margin: 0;
+        background-color: #f0f0f0;
+    }
+
+    h1 {
+        margin-bottom: 10px;
+    }
+
+    #controls {
+        margin-bottom: 20px;
+    }
+
+    #inputWord {
+        width: 140px;
+        padding: 10px;
+        font-size: 18px;
+        text-align: center;
+        text-transform: uppercase;
+    }
+
+    button {
+        padding: 10px;
+        margin: 4px;
+        font-size: 16px;
+        cursor: pointer;
+    }
+
+    #status {
+        margin-bottom: 20px;
+        font-weight: bold;
+        min-height: 24px;
+    }
+
+    #grid {
+        width: 340px;
+        margin: 0 auto 20px auto;
+    }
+
+    .line {
+        margin-bottom: 8px;
+        font-size: 0;
+    }
+
+    .box {
+        display: inline-block;
+        width: 58px;
+        height: 58px;
+        line-height: 58px;
+        margin: 4px;
+        border: 2px solid #888;
+        background-color: white;
+        font-size: 28px;
+        font-weight: bold;
+        vertical-align: top;
+    }
+
+    .hit {
+        background-color: #6aaa64;
+        color: white;
+        border-color: #6aaa64;
+    }
+
+    .near {
+        background-color: #c9b458;
+        color: white;
+        border-color: #c9b458;
+    }
+
+    .miss {
+        background-color: #787c7e;
+        color: white;
+        border-color: #787c7e;
+    }
+
+    #alphabet {
+        width: 620px;
+        margin: 0 auto;
+        font-size: 0;
+    }
+
+    .alpha {
+        display: inline-block;
+        width: 40px;
+        height: 40px;
+        line-height: 40px;
+        margin: 3px;
+        border: 1px solid #999;
+        background-color: white;
+        font-size: 18px;
+        font-weight: bold;
+    }
+
+    #score {
+        margin-top: 20px;
+    }
+
+    @media (max-width: 700px) {
+        #grid { width: 280px; }
+        .box {
+            width: 46px;
+            height: 46px;
+            line-height: 46px;
+            font-size: 22px;
+        }
+        #alphabet { width: 320px; }
+        .alpha {
+            width: 34px;
+            height: 34px;
+            line-height: 34px;
+            font-size: 16px;
+        }
+    }
+</style>
+</head>
+
+<body>
+
+<h1>Wordle</h1>
+<p>Try to find the hidden 5-letter word in 6 attempts.</p>
+
+<div id="controls">
+    <input id="inputWord" maxlength="5" placeholder="Type word">
+    <button id="playBtn">Submit</button>
+    <button id="resetBtn">Restart</button>
+    <button id="modeBtn">Debug</button>
+</div>
+
+<div id="status"></div>
+
+<div id="grid"></div>
+
+<h2>Letters Used</h2>
+<div id="alphabet"></div>
+
+<div id="score"></div>
+
+<script>
+    /* Central data object holding game state */
+    var state = {
+        secret: "",
+        turn: 0,
+        maxTurns: 6,
+        finished: false,
+        debugMode: true,
+        lettersUsed: {},
+        wins: 0,
+        losses: 0,
+        spread: {1:0,2:0,3:0,4:0,5:0,6:0},
+        pool: [
+            "APPLE","BRICK","CHAIR","DREAM","EARTH",
+            "FROST","GRAPE","HOUSE","LIGHT","MUSIC",
+            "NURSE","OCEAN","PILOT","PRIDE","ROBOT",
+            "SHINE","SMART","STONE","SWEET","TRAIN",
+            "UNITY","VIVID","WATER","YOUTH","ZEBRA"
+        ]
+    };
+
+    /* Displays a message to the user */
+    function updateStatus(msg) {
+        document.getElementById("status").innerHTML = msg;
+    }
+
+    /* Builds empty grid */
+    function createGrid() {
+        var grid = document.getElementById("grid");
+        grid.innerHTML = "";
+
+        for (var i = 0; i < state.maxTurns; i++) {
+            var row = document.createElement("div");
+            row.className = "line";
+
+            for (var j = 0; j < 5; j++) {
+                var cell = document.createElement("div");
+                cell.className = "box";
+                cell.id = "cell_" + i + "_" + j;
+                row.appendChild(cell);
+            }
+
+            grid.appendChild(row);
+        }
+    }
+
+    /* Builds alphabet tracker */
+    function createAlphabet() {
+        var container = document.getElementById("alphabet");
+        container.innerHTML = "";
+
+        var letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+        for (var i = 0; i < letters.length; i++) {
+            var el = document.createElement("div");
+            el.className = "alpha";
+            el.id = "alpha_" + letters[i];
+            el.innerHTML = letters[i];
+            container.appendChild(el);
+        }
+    }
+
+    /* Updates score display */
+    function showScore() {
+        document.getElementById("score").innerHTML =
+            "Wins: " + state.wins +
+            " | Losses: " + state.losses +
+            " | 1: " + state.spread[1] +
+            " | 2: " + state.spread[2] +
+            " | 3: " + state.spread[3] +
+            " | 4: " + state.spread[4] +
+            " | 5: " + state.spread[5] +
+            " | 6: " + state.spread[6];
+    }
+
+    /* Picks random answer */
+    function setAnswer() {
+        var i = Math.floor(Math.random() * state.pool.length);
+        state.secret = state.pool[i];
+
+        if (state.debugMode) {
+            console.log("ANSWER:", state.secret);
+        }
+    }
+
+    /* Starts new round */
+    function resetGame() {
+        state.turn = 0;
+        state.finished = false;
+        state.lettersUsed = {};
+
+        createGrid();
+        createAlphabet();
+        setAnswer();
+        showScore();
+        updateStatus("Enter a 5-letter word.");
+
+        document.getElementById("inputWord").value = "";
+    }
+
+    /* Checks if word exists using API */
+    function verifyWord(w) {
+        var url = "https://api.dictionaryapi.dev/api/v2/entries/en/" + w.toLowerCase();
+
+        return fetch(url)
+            .then(function(res) {
+                if (res.ok) return true;
+                return false;
+            })
+            .catch(function() {
+                return state.pool.indexOf(w) !== -1;
+            });
+    }
+
+    /* Compares guess vs answer */
+    function evaluate(g, ans) {
+        var result = ["miss","miss","miss","miss","miss"];
+        var ansArr = ans.split("");
+        var gArr = g.split("");
+
+        /* correct position first */
+        for (var i = 0; i < 5; i++) {
+            if (gArr[i] === ansArr[i]) {
+                result[i] = "hit";
+                ansArr[i] = null;
+                gArr[i] = null;
+            }
+        }
+
+        /* wrong position */
+        for (var i = 0; i < 5; i++) {
+            if (gArr[i] != null) {
+                var idx = ansArr.indexOf(gArr[i]);
+                if (idx != -1) {
+                    result[i] = "near";
+                    ansArr[idx] = null;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /* Paints guess to grid */
+    function drawRow(row, word, res) {
+        for (var i = 0; i < 5; i++) {
+            var cell = document.getElementById("cell_" + row + "_" + i);
+            cell.innerHTML = word[i];
+            cell.classList.add(res[i]);
+        }
+    }
+
+    /* Updates alphabet colors */
+    function updateAlphabet(word, res) {
+        for (var i = 0; i < 5; i++) {
+            var ch = word[i];
+            var newVal = res[i];
+            var oldVal = state.lettersUsed[ch];
+
+            if (oldVal != "hit") {
+                if (newVal == "hit") state.lettersUsed[ch] = "hit";
+                else if (newVal == "near" && oldVal != "hit") state.lettersUsed[ch] = "near";
+                else if (!oldVal) state.lettersUsed[ch] = "miss";
+            }
+        }
+
+        for (var key in state.lettersUsed) {
+            var el = document.getElementById("alpha_" + key);
+            el.className = "alpha " + state.lettersUsed[key];
+        }
+    }
+
+    /* Checks win/loss */
+    function checkEnd(word) {
+        if (word === state.secret) {
+            state.finished = true;
+            state.wins++;
+            state.spread[state.turn + 1]++;
+            showScore();
+            updateStatus("Correct!");
+
+            document.body.style.backgroundColor = "#dff0d8";
+            setTimeout(function(){
+                document.body.style.backgroundColor = "#f0f0f0";
+            },500);
+
+            return;
+        }
+
+        if (state.turn === 5) {
+            state.finished = true;
+            state.losses++;
+            showScore();
+            updateStatus("Game over. Word: " + state.secret);
+            return;
+        }
+
+        state.turn++;
+        updateStatus("Try again.");
+    }
+
+    /* Handles input */
+    function playTurn() {
+        if (state.finished) {
+            updateStatus("Restart to play again.");
+            return;
+        }
+
+        var word = document.getElementById("inputWord").value.toUpperCase().trim();
+
+        if (word.length !== 5) {
+            updateStatus("Must be 5 letters.");
+            return;
+        }
+
+        if (!/^[A-Z]{5}$/.test(word)) {
+            updateStatus("Letters only.");
+            return;
+        }
+
+        verifyWord(word).then(function(valid){
+            if (!valid) {
+                updateStatus("Not a real word.");
+                return;
+            }
+
+            var res = evaluate(word, state.secret);
+
+            drawRow(state.turn, word, res);
+            updateAlphabet(word, res);
+            checkEnd(word);
+
+            document.getElementById("inputWord").value = "";
+        });
+    }
+
+    /* Toggle debug */
+    function toggleMode() {
+        state.debugMode = !state.debugMode;
+
+        if (state.debugMode) {
+            console.log("DEBUG ON:", state.secret);
+            updateStatus("Debug ON");
+        } else {
+            updateStatus("Debug OFF");
+        }
+    }
+
+    /* Event setup */
+    function initEvents() {
+        document.getElementById("playBtn").onclick = playTurn;
+        document.getElementById("resetBtn").onclick = resetGame;
+        document.getElementById("modeBtn").onclick = toggleMode;
+
+        document.getElementById("inputWord").addEventListener("keydown", function(e){
+            if (e.key === "Enter") playTurn();
+        });
+    }
+
+    /* Start app */
+    function start() {
+        initEvents();
+        resetGame();
+    }
+
+    start();
+</script>
+
+</body>
+</html>
